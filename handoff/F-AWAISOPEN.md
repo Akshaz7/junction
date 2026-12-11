@@ -1,0 +1,17 @@
+# F-AWAISOPEN (Codex) — close the open items Awais handed to LEAD
+Worktree /Users/akshatthapa/Workspace/wt/awaisopen, branch final/awaisopen (from origin/main). Read FINAL-COMMON.md first. Awais's exact wording is in GitHub issue #1 comments (`gh api "repos/Akshaz7/junction/issues/1/comments?per_page=100" --jq '.[] | select(.user.login=="Awais2805") | .body'`); search for each item there.
+1. pipeline/usdz.py: glb node -> item mapping splits only on "_", but extrude.py names door/window parts "<node>:leaf" / "<node>:frame", so doors and windows get NO prim in scene.usdz for every extruded scene (AR cannot highlight them). Also split/strip on ":" so each part maps to its item; test on a real extruded scene (raster + DXF) that door/window prims now exist with the right item ids. Do not rebuild shared artifacts in place; write test output under results/final/AWAISOPEN/.
+2. engine/solvers/filters.py: room name + number matching (find Awais's description, e.g. "Room 2.14 Office" / "office 214" / number only), general across languages.
+3. server/files_routes._persist: store `formats` correctly for every upload type (see Awais's note) so "what file format is X" can be answered from the record.
+Tests for each; MODELS_FAKE=1. Do NOT edit pipeline/pdf_* (Awais owns). Commit on your branch, messages "F-AWAISOPEN: ...". Append RESULT here.
+
+RESULT AWAISOPEN (2026-11-15 00:24 EET): PASS
+- Fixed USDZ item mapping for colon-delimited opening parts and trimesh suffixes, preserving exact source node names. Real isolated raster + DXF rebuilds verify 75/75 opening prims with correct manifest ids, nonempty meshes and matching bounds (11 doors/11 windows; 36 doors/17 windows). The original mapper resolved 0/75. Input checksums unchanged.
+- Room filters intersect source names/types with numbers, handle reordered/dotted/compact identifiers and translated labels, retain ambiguity, and never widen a missing number to all rooms. Real read-only filter checks: 3/27 before -> 27/27 after across 4 files from CubiCasa5K, Swiss Dwellings and AC20 IFC.
+- Random final-only file selected before development: swiss_dwellings__site1287-bldg2507-floor11732; 9/9 room checks pass. An empty source number required a validation-harness correction only; production code was not tuned on this file. Its optional extra USDZ rebuild was cancelled while queued; required raster/DXF USDZ checks had already passed.
+- _persist now stores source formats, including original JPEG when ingestion uses a derived PNG; legacy sidecars fall back to explicit file-format keys. All 6 supported upload extensions pass real PostgreSQL round trips replacing stale formats.
+- MODELS_FAKE=1: 182 tests passed, 0 failed/skipped (engine 125, server 47, pipeline 10). No model calls/spend. Reproduction commands and small JSON evidence: results/final/AWAISOPEN/; rebuilt drawings/scenes stay ignored and local.
+- Branch: final/awaisopen; last commit: 47da9bb938a1a99e3656a055e5a7005a3ca5e9f8. Five small F-AWAISOPEN commits; no push.
+- CROSS-FILE: none outside assigned modules, their tests/read-only validators, and results/final/AWAISOPEN/.
+- NEEDS-AWAIS: none. No pipeline/pdf_* or PDF ingest edits.
+- NEEDS: integrator merge/deploy; regenerate existing extruded USDZ files with the fixed exporter (shared artifacts intentionally untouched). Re-run _persist for existing uploads whose database formats are stale; no migration needed.

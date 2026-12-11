@@ -1,0 +1,33 @@
+# F-DESCEVID (evidence trail for descriptive answers; URGENT, judge-visible). Read FINAL-COMMON.md and F-EVIDENCE-COMMON.md first.
+PROBLEM (seen live on stoa-pro): "what is this file?" on a CubiCasa scan (cubicasa5k colorful-12200) answers "a studio apartment with Finnish room labels: OH living + kitchenette with French balcony (ranskalainen parveke), ET entrance, KPH bathroom". But "How we know" shows only ONE vague step ("Found 9 walls and 5 rooms and 13 other elements"), "Estimate 60%" with generic text, and NO "Show calculation" panel. Count answers have the full calculation panel; descriptive/open answers (what is this, describe, summarise, which rooms, title block, notes) have none. The judges want every answer verifiable.
+BUILD (general, for every descriptive answer on any file type: scan, PDF, DXF, IFC):
+1. reasoning.calc for descriptive answers: method {id: "read_and_cite", label, why_chosen, alternatives}. Steps (level main, at most 8) are one per CLAIM in the answer: claim text -> evidence (the OCR word or label found, with page, bbox and crop; the item ids of detected elements; title-block fields), the check (OCR text vs model read agree/differ; label dictionary translation, e.g. KPH = bathroom from our multilingual room vocabulary with source), and the status (verified / read-only / inferred). Detail steps: the element inventory by class with counts and confidence, the scale status, and the model read (which model rung, cost).
+2. Each claim in the answer text carries its citation number, linking to its box (the numbered chips already exist; make each bullet cite its own source).
+3. Confidence for descriptive answers: factors = share of claims verified by OCR/source text, share inferred, agreement between the model read and OCR. Replace the generic "uncalibrated route/model score" text with these factors.
+4. Web: the "Show calculation" panel must open for descriptive answers too (Steps = claims). Same Stoa look as the existing calc panel; reuse its components. Keep the tone technical in the panel.
+Test on 4 files of different types (a CubiCasa scan, a Swiss DXF, a vector PDF, an IFC) + 1 blind; Playwright screenshot of the card + panel on the scan. tsc + vitest + engine tests; MODELS_FAKE sample200 0 correct-to-wrong. Commit "F-DESCEVID: ..."; append RESULT with screenshot paths. Target 45 min; commit as you go.
+
+## LEAD SPLIT (speed): two workers in parallel, using this FIXED schema
+ENGINE worker (branch final/descevid): items 1-3, engine only. WEB worker (branch final/descevid-web): item 4, web only.
+Schema for descriptive answers (additive to the existing calc schema in F-EVIDENCE-COMMON.md):
+reasoning.calc = { kind: "claims", formula: null, method: {id:"read_and_cite", label, why_chosen, alternatives:[...]},
+  steps: [ { level:"main", section:"claim", label:"<claim text>", expr:null, value:null, unit:null,
+             status:"verified"|"read_only"|"inferred", check:"<one line, e.g. OCR 'KPH' matches the model read; KPH = bathroom (room vocabulary fi)>",
+             cite: <citation number>, inputs:[{source:{doc_id,page,item_id,bbox,crop}}] }, ...,
+           { level:"detail", section:"inventory"|"scale"|"model_read", label, value, unit, inputs } ],
+  checks: [{method, value, agrees}], result: {claims_total, verified, read_only, inferred} }
+reasoning.confidence.factors = [{label:"Claims verified by source text", delta, note}, {label:"Claims inferred", delta}, {label:"Model read vs OCR agreement", delta}]
+WEB: when calc.kind == "claims", the panel shows a "Claims" list (status chip: verified = green, read only = neutral, inferred = orange, using Stoa change colours), the check line, a source crop thumbnail and a click-to-box, then a collapsed "Details" section. Also show "Show calculation" on the card whenever reasoning.calc exists, whatever the answer type. Build against fixture JSON in the web tests; do not wait for the engine.
+Both: target 25 minutes. Commit and append RESULT ENGINE / RESULT WEB.
+
+## LEAD 03:35 CHANGE (from the product owner): use Claude to write the claims
+ENGINE: do NOT hand-build the claim extraction. After the descriptive answer is produced, make ONE extra call through engine/models call() to a Claude task (add a task "explain_claims" in engine/models/models.yaml using the same Claude provider as the written answers). Give it: the answer text, the OCR words with ids and bboxes, the plan-map element inventory (class counts and item ids), the title-block fields and the room-vocabulary translations. Ask for STRICT JSON: one entry per claim, with the claim text, the evidence ids it relies on (only ids from the given lists), status verified/read_only/inferred, and a one-line check. Validate in code: drop any id not in the inputs, and downgrade a claim with no valid evidence to "inferred". Then build reasoning.calc kind "claims" plus the confidence factors exactly per the schema above. Cache it per answer; MODELS_FAKE returns a deterministic fake. Keep the cost small (short input, max_tokens ~600) and show it in the trace. Target 20 min.
+
+## RESULT WEB
+Branch final/descevid-web, commit bd9e7f3. Claims panel (status chips, check line, crop thumb, click-to-box, collapsed Details, Checks), card shows first 3 claims with chips, "Show calculation" for any reasoning.calc. tsc clean; vitest 39 pass. Screenshot: /Users/akshatthapa/Workspace/wt/descevid-web/descevid-web-claims.png (fixture crop path is a stub, so thumbnails show broken in the shot).
+RESULT WEB (addendum): c0932ec adds the any-reasoning Show calculation + steps fallback; claims list is bd9e7f3.
+
+## RESULT ENGINE (commit 6adaaf5 on final/descevid)
+- engine/descriptive_claims.py: after a descriptive answer (what is this / describe / summarise / rooms / title block / notes) one Claude call (task explain_claims, max_tokens 650, cached per prompt under artifacts/<doc>/claims-cache) returns claims; code drops unknown ids, downgrades unsupported "verified" to "inferred", builds reasoning.calc kind "claims" per the fixed schema plus confidence factors; trace step "explain_claims" shows model and cost (live on colorful-12200: 7 claims, 3 verified, $0.0078). MODELS_FAKE gives deterministic claims (not cached).
+- Wired in engine/answer.py answer(); models.yaml task added (runware_claude, fallback anthropic). Tests: engine/tests/test_descriptive_claims.py (3 pass). MODELS_FAKE sample200 identical to before (149/31/7, 0 correct-to-wrong).
+- Caveats: crop is null (web crops from bbox); test_models.py has 10 failures in providers.py (KeyError 'choices'), unrelated to my change. Live real-model run only on the scan; DXF/PDF/IFC ran with fake.

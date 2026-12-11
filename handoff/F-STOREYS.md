@@ -1,0 +1,12 @@
+# F-STOREYS (IFC, fast). Read FINAL-COMMON.md first.
+On the 33.5 MB Munich IFC (data: city_house_munich_arc, uploaded on prod), "how many storeys" answers 15, with duplicate names (Foundation x3, ...). Fix this generally: count distinct building storeys (dedupe IfcBuildingStorey by name + elevation, within a small elevation tolerance derived from units), list the duplicates in the trace, and keep the citations. Check that other storey/level answers (rooms per level, resolve_storey) use the deduped list. Test on 3+ IFCs of different authoring tools (Revit, ArchiCAD, other) plus 1 blind file. MODELS_FAKE sample200: 0 correct-to-wrong. Commit "F-STOREYS: ..."; append RESULT. Target 30 min.
+
+RESULT F-STOREYS (2026-11-15 03:08:29 EET): PASS
+- Munich: 15 raw declarations -> 5 distinct storeys; 10 duplicates listed in trace, original source rows and element citations retained. Rooms per floor: 0/6/4/5/4, total 19. Ordinal lookup and floor-sheet aliases use canonical levels. Missing elevations explicitly prevent complete duplicate/order verification.
+- Validation: 55 focused tests passed; 1 unrelated existing Zimmer-room test deselected (expects 9, cached data returns 12; same failure reproduced with original HEAD analytics). Five native IFCs passed: Revit/IFC4X3 Munich 15->5; ArchiCAD/IFC4 AC20 5->5; SketchUp/IFC4 1->1; Tekla/IFC2X3 1->1; blind Revit/IFC4 resbim-283_model.ifc 2->2. Blind file randomly reserved before development, first opened at final validation; no tuning from its output. Source artifacts untouched; $0 live calls.
+- MODELS_FAKE sample200: 149 correct before and after; 0 correct-to-wrong, 0 changed scalar answers, 0 errors. End-to-end Munich answers pass API schema and retain reasoning cards.
+- Branch: final/storeys; commits a216aae and 68b69ec57b18b2a1df3934148f264742c1945bc3 (last).
+- Evidence: results/final/STOREYS/{report,real-files,sample200,blind}.json; reproduce native validation with MODELS_FAKE=1 scripts/heavy.sh /Users/akshatthapa/Workspace/junction/.venv/bin/python -m engine.tests.validate_ifc_storeys.
+- CROSS-FILE: shared hooks engine/analytics.py, engine/calc_routes.py, engine/solvers/data.py, engine/solvers/solve.py; new engine/ifc_storeys.py and engine/tests/{test_ifc_storeys,validate_ifc_storeys}.py.
+- NEEDS-AWAIS: none.
+- NEEDS: Integrator merge both commits and deploy backend; deduplication applies on artifact load, with no source-artifact rebuild required.
